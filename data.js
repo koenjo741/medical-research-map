@@ -134,7 +134,7 @@ const APP_DATA = Object.freeze({
         {
           title: "GEMINI",
           color: "#0cff27",
-          tooltip: "GOOGLE's multimodales LLM-Modell, das Texte, Bilder, Videos und Code verarbeiten kann.",
+          tooltip: "GOOGLE's multimodales LLM-Modell, das Texte, Bilder, Videos und Code verarbeiten kann. Besonders wertvoll für wissenschaftliche Arbeiten ist die integrierte Option 'Deep Research': Sie erstellt zunächst einen anpassbaren Recherche-Plan, durchsucht anschließend selbstständig zahlreiche Quellen und liefert strukturierte Forschungsberichte mit Quellenangaben (inkl. direktem Google-Docs-Export).",
           link: "https://gemini.google.com/"
         },
         {
@@ -142,6 +142,12 @@ const APP_DATA = Object.freeze({
           color: "#0cff27",
           tooltip: "GEMINI mit der Möglichkeit der Analyse selbst definierter Wissensquellen (RAG-Technologie [Retrieval-Augmented-Generation]). Es analysiert die angebotenen Quellen und erstellt auf Wunsch Zusammenfassungen auch in Form von Podcasts, Mindmaps, Videos, Tabellen, Lern-Karteikarten, usw. Revolutioniert den Umgang mit Wissen.",
           link: "https://notebooklm.google/"
+        },
+        {
+          title: "ChatGPT",
+          color: "#0cff27",
+          tooltip: "Multimodales Flaggschiff-LLM von OpenAI mit starken Reasoning- und Datenanalyse-Fähigkeiten. Besonders wertvoll für die medizinische Literaturarbeit ist die Option 'Deep Research': ein agentenbasierter Modus, der mehrstufig selbstständig zahlreiche Quellen durchsucht, Volltexte auswertet und daraus strukturierte Forschungsberichte mit Quellenangaben erstellt.",
+          link: "https://chatgpt.com/"
         },
         {
           title: "DeepSeek",
@@ -160,6 +166,12 @@ const APP_DATA = Object.freeze({
           color: "#0cff27",
           tooltip: "Amerikanisches LLM, mit Schwerpunkt auf Transparenz und Faktenorientierung.",
           link: "https://www.perplexity.ai/"
+        },
+        {
+          title: "Consensus",
+          color: "#0cff27",
+          tooltip: "KI-gestützte Suchmaschine speziell für peer-reviewed wissenschaftliche Literatur (u. a. aus PubMed und Semantic Scholar). Extrahiert gezielt Studienergebnisse und zeigt den wissenschaftlichen Konsens zu konkreten Forschungsfragen direkt mit Quellenangaben.",
+          link: "https://consensus.app/"
         },
         {
           title: "DeepRare",
