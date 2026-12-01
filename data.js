@@ -42,6 +42,12 @@ const APP_DATA = Object.freeze({
           link: "https://pubmed.ncbi.nlm.nih.gov/"
         },
         {
+          title: "Embase",
+          color: "#ffda00",
+          tooltip: "Zentrale biomedizinische und pharmakologische Literaturdatenbank (Elsevier) mit eigenem Emtree-Thesaurus. Methodisch unverzichtbare Ergänzung zu PubMed (besonders für europäische Fachzeitschriften, Pharmakologie und systematische Reviews).",
+          link: "https://dbis.ur.de/UBLI/resources/205"
+        },
+        {
           title: "Google Scholar",
           color: "#0cff27",
           tooltip: "GOOGLE's Literaturdatenbank wissenschaftlicher Publikationen.",
@@ -106,6 +112,12 @@ const APP_DATA = Object.freeze({
           color: "#0cff27",
           tooltip: "Zusammenstellung US-amerikanischer und internationaler klinischer Studien. Weltweit bedeutendste Studiendatenbank. Kostenlos zugängliches Repository nahezu aller relevanten Studien. Die NCT-Number [Formatbeispiel: NCT07204782] wird zumeist auch in den Publikationen angeführt, die eine bestimmte Studie besprechen.",
           link: "https://clinicaltrials.gov/"
+        },
+        {
+          title: "PROSPERO",
+          color: "#0cff27",
+          tooltip: "Internationales prospektives Register für systematische Reviews und Metaanalysen (NIHR / University of York). Das zentrale Pendant zu ClinicalTrials.gov: Protokolle sollten vor Beginn eines systematischen Reviews hier registriert werden, um Transparenz zu sichern und Doppelarbeit zu vermeiden.",
+          link: "https://www.crd.york.ac.uk/prospero/"
         },
         {
           title: "OpenEvidence",
@@ -222,6 +234,12 @@ const APP_DATA = Object.freeze({
           link: "https://ghostwriter-berlin.com/2024/01/10/wissenschaftlicher-schreibstil/"
         },
         {
+          title: "Academic Phrasebank",
+          color: "#0cff27",
+          tooltip: "Umfassende Sammlung akademischer Formulierungen der University of Manchester für guten englischen wissenschaftlichen Schreibstil – gegliedert nach Abschnitten (Introduction, Methods, Results, Discussion) und Sprachfunktionen.",
+          link: "https://www.phrasebank.manchester.ac.uk/"
+        },
+        {
           title: "Research Question (RQ)",
           color: "#0cff27",
           tooltip: "Die Research Question (RQ) als zentraler Ausgangspunkt der Masterarbeit.",
@@ -238,6 +256,12 @@ const APP_DATA = Object.freeze({
           color: "#0cff27",
           tooltip: "Zentrales internationales Dachportal für medizinische Reporting-Guidelines. Unerlässlich für die Methodik wissenschaftlicher Arbeiten (PRISMA für Reviews, CONSORT für Studien, STROBE für Beobachtungsstudien, CARE für Fallberichte).",
           link: "https://www.equator-network.org/"
+        },
+        {
+          title: "CEBM Critical Appraisal",
+          color: "#0cff27",
+          tooltip: "Strukturierte Checklisten des Centre for Evidence-Based Medicine (University of Oxford) zur kritischen Bewertung wissenschaftlicher Studien (Risk of Bias, interne und externe Validität) – das zentrale Gegenstück zu den Reporting-Guidelines des EQUATOR Network.",
+          link: "https://www.cebm.ox.ac.uk/resources/ebm-tools/critical-appraisal-tools"
         },
         {
           title: "JKU-Richtlinie",
