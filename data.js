@@ -174,12 +174,6 @@ const APP_DATA = Object.freeze({
           link: "https://www.connectedpapers.com/"
         },
         {
-          title: "Carrot2",
-          color: "#0cff27",
-          tooltip: "Carrot2 ist eine Open-Source-Suchergebnis-Clustering-Engine, die Suchergebnisse oder Dokumente automatisch in thematische Kategorien organisiert, um so einen schnellen Überblick zu verschaffen.",
-          link: "https://search.carrot2.org/"
-        },
-        {
           title: "INCITEFUL Academic",
           color: "#0cff27",
           tooltip: "Inciteful Academic nutzt Zitationsnetzwerke und Graph-Analysen, um ausgehend von Startartikeln relevante wissenschaftliche Literatur, Querverbindungen und Schlüsselarbeiten interaktiv zu visualisieren.",
