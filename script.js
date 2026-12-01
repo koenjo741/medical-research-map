@@ -1,293 +1,396 @@
 /**
  * Medical Research Resources Map – Application Logic
  *
- * Responsibilities:
- *  1. Render column titles, cards, and legend from APP_DATA.
- *  2. Tooltip on hover over ⓘ icon (anchored above icon, matching HIS Standard Map).
- *  3. Real-time search / filter.
+ * Modular architecture:
+ *  - CONFIG / DOM helpers
+ *  - Renderer (titles, dashboard cards, legend + pre-indexed search data)
+ *  - TooltipController (viewport-clamped tooltip with dynamic arrow & keyboard support)
+ *  - AccordionController (accessible mobile accordion synced with CSS breakpoint)
+ *  - SearchController (O(n) pre-indexed search across title & description + mobile auto-expand)
+ *  - ConsentController (safe storage, accessible DOM banner, idempotent GA4 loader)
  */
 
-;(function () {
+;(() => {
   "use strict";
 
-  // ─── DOM refs ───
-  const elTitles    = document.getElementById("column-titles");
-  const elDashboard = document.getElementById("dashboard");
-  const elLegend    = document.getElementById("legend");
-  const elSearch      = document.getElementById("search-input");
-  const elSearchClear = document.getElementById("search-clear");
+  const CONFIG = Object.freeze({
+    GA_ID: "G-LV8YC6BM42",
+    CONSENT_KEY: "ga-consent",
+    MOBILE_QUERY: "(max-width: 1024px)",
+    TOOLTIP_OFFSET: 10,
+    TOOLTIP_EDGE_PAD: 10,
+    ARROW_EDGE_PAD: 16,
+    ANIMATION_STEP_MS: 40,
+    SVG_NS: "http://www.w3.org/2000/svg",
+    ICONS: Object.freeze({
+      info: [
+        "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20z",
+        "M12 16v-4",
+        "M12 8h.01"
+      ],
+      extLink: [
+        "M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6",
+        "M15 3h6v6",
+        "M10 14L21 3"
+      ],
+      chevron: ["M6 9l6 6 6-6"]
+    })
+  });
 
-  // ─── Tooltip element (singleton) ───
-  const tooltip = document.createElement("div");
-  tooltip.className = "tooltip";
-  tooltip.setAttribute("role", "tooltip");
+  // ═══════════════ Utilities ═══════════════
 
-  const tooltipTitle = document.createElement("div");
-  tooltipTitle.className = "tooltip__title";
-  tooltip.appendChild(tooltipTitle);
+  const safeStorage = {
+    get(key) {
+      try {
+        return window.localStorage.getItem(key);
+      } catch {
+        return null;
+      }
+    },
+    set(key, value) {
+      try {
+        window.localStorage.setItem(key, value);
+      } catch {
+        // Ignore storage errors in restricted browsing modes
+      }
+    }
+  };
 
-  const tooltipBody = document.createElement("div");
-  tooltipBody.className = "tooltip__body";
-  tooltip.appendChild(tooltipBody);
+  function createEl(tag, className, text) {
+    const el = document.createElement(tag);
+    if (className) el.className = className;
+    if (text !== undefined) el.textContent = text;
+    return el;
+  }
 
-  const tooltipArrow = document.createElement("div");
-  tooltipArrow.className = "tooltip__arrow";
-  tooltip.appendChild(tooltipArrow);
-
-  document.body.appendChild(tooltip);
-
-  // ─── Set CSS custom property for column count ───
-  const colCount = APP_DATA.categories.length;
-  document.documentElement.style.setProperty("--col-count", colCount);
-
-  // ═══════════════ SVG Helpers ═══════════════
-  // ... (SVG code omitted for brevity but preserved)
-
-  /** Create an SVG element with Feather-style attributes */
-  function makeSvg(className, pathD) {
-    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-    svg.classList.add("card__icon", className);
+  function createSvgIcon(extraClass, paths) {
+    const svg = document.createElementNS(CONFIG.SVG_NS, "svg");
+    svg.classList.add("card__icon", extraClass);
     svg.setAttribute("viewBox", "0 0 24 24");
     svg.setAttribute("fill", "none");
     svg.setAttribute("stroke", "currentColor");
     svg.setAttribute("stroke-width", "2");
     svg.setAttribute("stroke-linecap", "round");
     svg.setAttribute("stroke-linejoin", "round");
+    svg.setAttribute("aria-hidden", "true");
 
-    pathD.forEach((d) => {
-      const el = document.createElementNS("http://www.w3.org/2000/svg", "path");
-      el.setAttribute("d", d);
-      svg.appendChild(el);
-    });
+    for (const d of paths) {
+      const path = document.createElementNS(CONFIG.SVG_NS, "path");
+      path.setAttribute("d", d);
+      svg.appendChild(path);
+    }
 
     return svg;
   }
 
-  const INFO_PATHS = ["M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20z", "M12 16v-4", "M12 8h.01"];
-  const EXTLINK_PATHS = ["M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6", "M15 3h6v6", "M10 14L21 3"];
-  const CHEVRON_PATHS = ["M6 9l6 6 6-6"];
+  // ═══════════════ Renderer ═══════════════
 
-  // ═══════════════ Render ═══════════════
-
-  /** Build a single card element */
-  function createCard(card, delayIndex) {
-    const a = document.createElement("a");
-    a.className = "card";
+  function createCardElement(card, delayIndex) {
+    const a = createEl("a", "card");
     a.href = card.link;
     a.target = "_blank";
     a.rel = "noopener noreferrer";
     a.style.setProperty("--card-accent", card.color);
-    a.style.animationDelay = `${delayIndex * 40}ms`;
+    a.style.animationDelay = `${delayIndex * CONFIG.ANIMATION_STEP_MS}ms`;
     a.dataset.title = card.title.toLowerCase();
     a.dataset.tooltipTitle = card.title;
     a.dataset.tooltipBody = card.tooltip;
 
-    const header = document.createElement("div");
-    header.className = "card__header";
+    const header = createEl("div", "card__header");
+    header.appendChild(createEl("h3", "card__title", card.title));
 
-    const title = document.createElement("h3");
-    title.className = "card__title";
-    title.textContent = card.title;
-    header.appendChild(title);
-
-    const icons = document.createElement("div");
-    icons.className = "card__icons";
-    icons.appendChild(makeSvg("card__icon--info", INFO_PATHS));
-    icons.appendChild(makeSvg("card__icon--link", EXTLINK_PATHS));
-
+    const icons = createEl("div", "card__icons");
+    icons.appendChild(createSvgIcon("card__icon--info", CONFIG.ICONS.info));
+    icons.appendChild(createSvgIcon("card__icon--link", CONFIG.ICONS.extLink));
     header.appendChild(icons);
-    a.appendChild(header);
 
-    const desc = document.createElement("p");
-    desc.className = "card__desc";
-    desc.textContent = card.tooltip;
-    a.appendChild(desc);
+    a.appendChild(header);
+    a.appendChild(createEl("p", "card__desc", card.tooltip));
 
     return a;
   }
 
-  /** Render column titles row */
-  function renderTitles() {
-    const frag = document.createDocumentFragment();
-    APP_DATA.categories.forEach((cat, idx) => {
-      const div = document.createElement("div");
-      div.className = "column-title";
-      div.dataset.index = idx;
+  function renderApp(dom, data) {
+    document.documentElement.style.setProperty("--col-count", data.categories.length);
 
-      const name = document.createElement("div");
-      name.className = "column-title__name";
-      name.textContent = cat.name;
-      div.appendChild(name);
+    const titlesFrag = document.createDocumentFragment();
+    const dashboardFrag = document.createDocumentFragment();
+    const legendFrag = document.createDocumentFragment();
 
-      const desc = document.createElement("div");
-      desc.className = "column-title__desc";
-      desc.textContent = cat.description || "";
-      div.appendChild(desc);
-
-      // Add chevron for mobile
-      const chevron = makeSvg("column-title__chevron", CHEVRON_PATHS);
-      div.appendChild(chevron);
-
-      frag.appendChild(div);
-    });
-    elTitles.appendChild(frag);
-  }
-
-  function renderDashboard() {
-    const frag = document.createDocumentFragment();
+    const titles = [];
+    const columns = [];
+    const indexedCards = [];
     let globalIndex = 0;
-    APP_DATA.categories.forEach((cat, idx) => {
-      const col = document.createElement("div");
-      col.className = "column";
-      col.dataset.index = idx;
-      cat.cards.forEach((card) => {
-        col.appendChild(createCard(card, globalIndex++));
-      });
-      frag.appendChild(col);
-    });
-    elDashboard.appendChild(frag);
-  }
 
-  function renderLegend() {
-    const frag = document.createDocumentFragment();
-    APP_DATA.legend.forEach((item) => {
-      const el = document.createElement("div");
-      el.className = "legend__item";
-      const dot = document.createElement("span");
-      dot.className = "legend__dot";
+    data.categories.forEach((cat, idx) => {
+      // Column title
+      const titleEl = createEl("div", "column-title");
+      titleEl.dataset.index = String(idx);
+      titleEl.setAttribute("role", "button");
+      titleEl.setAttribute("tabindex", "0");
+      titleEl.setAttribute("aria-expanded", "false");
+      titleEl.setAttribute("aria-controls", `column-${idx}`);
+      titleEl.appendChild(createEl("div", "column-title__name", cat.name));
+      titleEl.appendChild(createEl("div", "column-title__desc", cat.description || ""));
+      titleEl.appendChild(createSvgIcon("column-title__chevron", CONFIG.ICONS.chevron));
+      titles.push(titleEl);
+      titlesFrag.appendChild(titleEl);
+
+      // Column & cards
+      const colEl = createEl("div", "column");
+      colEl.id = `column-${idx}`;
+      colEl.dataset.index = String(idx);
+
+      for (const card of cat.cards) {
+        const cardEl = createCardElement(card, globalIndex++);
+        colEl.appendChild(cardEl);
+        indexedCards.push({
+          el: cardEl,
+          colIdx: idx,
+          searchText: `${card.title} ${card.tooltip}`.toLowerCase()
+        });
+      }
+
+      columns.push(colEl);
+      dashboardFrag.appendChild(colEl);
+    });
+
+    for (const item of data.legend) {
+      const itemEl = createEl("div", "legend__item");
+      const dot = createEl("span", "legend__dot");
       dot.style.backgroundColor = item.color;
-      const label = document.createElement("span");
-      label.textContent = item.label;
-      el.appendChild(dot);
-      el.appendChild(label);
-      frag.appendChild(el);
+      itemEl.appendChild(dot);
+      itemEl.appendChild(createEl("span", "", item.label));
+      legendFrag.appendChild(itemEl);
+    }
+
+    dom.titles.appendChild(titlesFrag);
+    dom.dashboard.appendChild(dashboardFrag);
+    dom.legend.appendChild(legendFrag);
+
+    return { titles, columns, indexedCards };
+  }
+
+  // ═══════════════ Tooltip Controller ═══════════════
+
+  function initTooltipController(dashboardEl) {
+    const tooltip = createEl("div", "tooltip");
+    tooltip.setAttribute("role", "tooltip");
+
+    const titleEl = createEl("div", "tooltip__title");
+    const bodyEl = createEl("div", "tooltip__body");
+    const arrowEl = createEl("div", "tooltip__arrow");
+
+    tooltip.append(titleEl, bodyEl, arrowEl);
+    document.body.appendChild(tooltip);
+
+    let activeCard = null;
+
+    function show(card) {
+      if (activeCard === card) return;
+      activeCard = card;
+
+      titleEl.textContent = card.dataset.tooltipTitle;
+      bodyEl.textContent = card.dataset.tooltipBody;
+
+      const anchor = card.querySelector(".card__icons") || card;
+      const rect = anchor.getBoundingClientRect();
+
+      tooltip.style.top = "-9999px";
+      tooltip.classList.add("tooltip--visible");
+
+      const tooltipWidth = tooltip.offsetWidth;
+      const tooltipHeight = tooltip.offsetHeight;
+      const anchorCenterX = rect.left + rect.width / 2;
+
+      const left = Math.max(
+        CONFIG.TOOLTIP_EDGE_PAD,
+        Math.min(
+          window.innerWidth - tooltipWidth - CONFIG.TOOLTIP_EDGE_PAD,
+          anchorCenterX - tooltipWidth / 2
+        )
+      );
+
+      const arrowLeft = Math.max(
+        CONFIG.ARROW_EDGE_PAD,
+        Math.min(tooltipWidth - CONFIG.ARROW_EDGE_PAD, anchorCenterX - left)
+      );
+
+      const shouldFlip = rect.top < tooltipHeight + 20;
+      const top = shouldFlip
+        ? rect.bottom + CONFIG.TOOLTIP_OFFSET
+        : rect.top - tooltipHeight - CONFIG.TOOLTIP_OFFSET;
+
+      tooltip.classList.toggle("tooltip--flipped", shouldFlip);
+      tooltip.style.setProperty("--arrow-left", `${arrowLeft}px`);
+      tooltip.style.left = `${left}px`;
+      tooltip.style.top = `${top}px`;
+    }
+
+    function hide() {
+      if (!activeCard) return;
+      activeCard = null;
+      tooltip.classList.remove("tooltip--visible");
+    }
+
+    dashboardEl.addEventListener("mouseover", (e) => {
+      const card = e.target.closest(".card");
+      if (card) show(card);
     });
-    elLegend.appendChild(frag);
-  }
 
-  // ═══════════════ Tooltip (hover on card) ═══════════════
-
-  function showTooltip(card) {
-    tooltipTitle.textContent = card.dataset.tooltipTitle;
-    tooltipBody.textContent = card.dataset.tooltipBody;
-
-    const iconArea = card.querySelector(".card__icons");
-    const rect = iconArea.getBoundingClientRect();
-
-    // Position tooltip
-    const tooltipWidth = 256;
-    const padding = 10;
-    
-    let left = rect.left + rect.width / 2 - tooltipWidth / 2;
-    let top = rect.top - padding; // Base position (above)
-
-    // Ensure it doesn't go off left/right
-    left = Math.max(10, Math.min(window.innerWidth - tooltipWidth - 10, left));
-
-    // Visibility before measuring height
-    tooltip.style.left = `${left}px`;
-    tooltip.style.top = `-9999px`;
-    tooltip.classList.add("tooltip--visible");
-    
-    const tooltipHeight = tooltip.offsetHeight;
-    
-    // Check if it fits above (considering titles row ~60px)
-    const spaceAtTop = rect.top;
-    if (spaceAtTop < tooltipHeight + 20) {
-      // Flip below
-      top = rect.bottom + padding;
-      tooltip.classList.add("tooltip--flipped");
-    } else {
-      top = rect.top - tooltipHeight - padding;
-      tooltip.classList.remove("tooltip--flipped");
-    }
-
-    tooltip.style.top = `${top}px`;
-  }
-
-  function hideTooltip() {
-    tooltip.classList.remove("tooltip--visible");
-  }
-
-  elDashboard.addEventListener("mouseenter", (e) => {
-    const card = e.target.closest(".card");
-    if (card) showTooltip(card);
-  }, true);
-
-  elDashboard.addEventListener("mouseleave", (e) => {
-    const card = e.target.closest(".card");
-    if (card) hideTooltip();
-  }, true);
-
-  // ═══════════════ Accordion Toggle (Mobile) ═══════════════
-
-  elTitles.addEventListener("click", (e) => {
-    // Only toggle if we are in mobile view (< 1024px)
-    if (window.innerWidth > 1024) return;
-
-    const title = e.target.closest(".column-title");
-    if (!title) return;
-
-    const idx = title.dataset.index;
-    const col = elDashboard.querySelector(`.column[data-index="${idx}"]`);
-    
-    if (col) {
-      const isExpanded = col.classList.toggle("column--expanded");
-      title.classList.toggle("column-title--expanded", isExpanded);
-    }
-  });
-
-  // ═══════════════ Search / Filter ═══════════════
-
-  function updateSearch() {
-    const rawVal = elSearch.value;
-    const query = rawVal.trim().toLowerCase();
-
-    if (elSearchClear) {
-      elSearchClear.hidden = (rawVal.length === 0);
-    }
-
-    const cards = elDashboard.querySelectorAll(".card");
-    cards.forEach((card) => {
-      const match = !query || card.dataset.title.includes(query);
-      card.classList.toggle("card--hidden", !match);
+    dashboardEl.addEventListener("mouseout", (e) => {
+      const card = e.target.closest(".card");
+      if (card && !card.contains(e.relatedTarget)) hide();
     });
+
+    dashboardEl.addEventListener("focusin", (e) => {
+      const card = e.target.closest(".card");
+      if (card) show(card);
+    });
+
+    dashboardEl.addEventListener("focusout", (e) => {
+      const card = e.target.closest(".card");
+      if (card && !card.contains(e.relatedTarget)) hide();
+    });
+
+    window.addEventListener("scroll", hide, { passive: true });
   }
 
-  elSearch.addEventListener("input", updateSearch);
+  // ═══════════════ Accordion Controller (Mobile) ═══════════════
 
-  if (elSearchClear) {
-    elSearchClear.addEventListener("click", () => {
-      elSearch.value = "";
+  function initAccordionController(titlesEl, titles, columns, mobileMedia) {
+    function setExpanded(idx, expanded) {
+      const col = columns[idx];
+      const title = titles[idx];
+      if (!col || !title) return;
+
+      col.classList.toggle("column--expanded", expanded);
+      title.classList.toggle("column-title--expanded", expanded);
+      title.setAttribute("aria-expanded", String(expanded));
+    }
+
+    function toggleByElement(target) {
+      if (!mobileMedia.matches) return;
+      const title = target.closest(".column-title");
+      if (!title) return;
+
+      const idx = Number(title.dataset.index);
+      const isExpanded = !columns[idx].classList.contains("column--expanded");
+      setExpanded(idx, isExpanded);
+    }
+
+    titlesEl.addEventListener("click", (e) => toggleByElement(e.target));
+
+    titlesEl.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        toggleByElement(e.target);
+      }
+    });
+
+    return { setExpanded };
+  }
+
+  // ═══════════════ Search Controller ═══════════════
+
+  function initSearchController(searchEl, clearEl, indexedCards, colCount, accordion, mobileMedia) {
+    function updateSearch() {
+      const rawVal = searchEl.value;
+      const query = rawVal.trim().toLowerCase();
+
+      if (clearEl) {
+        clearEl.hidden = rawVal.length === 0;
+      }
+
+      const matchedCols = new Uint8Array(colCount);
+
+      for (const item of indexedCards) {
+        const isMatch = !query || item.searchText.includes(query);
+        item.el.classList.toggle("card--hidden", !isMatch);
+        if (isMatch) matchedCols[item.colIdx] = 1;
+      }
+
+      if (mobileMedia.matches) {
+        for (let i = 0; i < colCount; i++) {
+          accordion.setExpanded(i, Boolean(query && matchedCols[i]));
+        }
+      }
+    }
+
+    function clearSearch() {
+      searchEl.value = "";
       updateSearch();
-      elSearch.focus();
+      searchEl.focus();
+    }
+
+    searchEl.addEventListener("input", updateSearch);
+    searchEl.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && searchEl.value.length > 0) {
+        clearSearch();
+      }
     });
+
+    if (clearEl) {
+      clearEl.addEventListener("click", clearSearch);
+    }
   }
 
-  // ═══════════════ Google Analytics Consent Manager ═══════════════
+  // ═══════════════ Google Analytics Consent Controller ═══════════════
 
-  const GA_ID = "G-LV8YC6BM42";
+  function initConsentController() {
+    let gaLoaded = false;
 
-  function loadGoogleAnalytics() {
-    // 1. Script tag
-    const script = document.createElement("script");
-    script.async = true;
-    script.src = `https://www.googletagmanager.com/gtag/js?id=${GA_ID}`;
-    document.head.appendChild(script);
+    function loadGoogleAnalytics() {
+      if (gaLoaded) return;
+      gaLoaded = true;
 
-    // 2. Initialization
-    window.dataLayer = window.dataLayer || [];
-    function gtag() { dataLayer.push(arguments); }
-    window.gtag = gtag; // Make it global if needed
-    gtag("js", new Date());
-    gtag("config", GA_ID);
-    
-    console.log("Google Analytics loaded.");
-  }
+      const script = document.createElement("script");
+      script.async = true;
+      script.src = `https://www.googletagmanager.com/gtag/js?id=${CONFIG.GA_ID}`;
+      document.head.appendChild(script);
 
-  function initConsentManager() {
-    const consent = localStorage.getItem("ga-consent");
+      window.dataLayer = window.dataLayer || [];
+      window.gtag = function gtag() {
+        window.dataLayer.push(arguments);
+      };
+      window.gtag("js", new Date());
+      window.gtag("config", CONFIG.GA_ID);
+    }
 
+    function showConsentBanner() {
+      const banner = createEl("div", "consent-banner");
+      banner.setAttribute("role", "dialog");
+      banner.setAttribute("aria-label", "Analyse-Einwilligung");
+
+      const text = createEl(
+        "div",
+        "consent-banner__text",
+        "Wir nutzen Analysetools, um die Seite zu verbessern. Dabei werden Daten anonymisiert erfasst."
+      );
+
+      const actions = createEl("div", "consent-banner__actions");
+      const btnReject = createEl("button", "consent-btn consent-btn--reject", "Ablehnen");
+      btnReject.type = "button";
+
+      const btnAccept = createEl("button", "consent-btn consent-btn--accept", "OK");
+      btnAccept.type = "button";
+
+      actions.append(btnReject, btnAccept);
+      banner.append(text, actions);
+      document.body.appendChild(banner);
+
+      const dismiss = (decision) => {
+        safeStorage.set(CONFIG.CONSENT_KEY, decision);
+        banner.classList.add("consent-banner--hidden");
+        if (decision === "granted") loadGoogleAnalytics();
+        window.setTimeout(() => banner.remove(), 400);
+      };
+
+      btnAccept.addEventListener("click", () => dismiss("granted"));
+      btnReject.addEventListener("click", () => dismiss("denied"));
+    }
+
+    const consent = safeStorage.get(CONFIG.CONSENT_KEY);
     if (consent === "granted") {
       loadGoogleAnalytics();
     } else if (consent === null) {
@@ -295,44 +398,36 @@
     }
   }
 
-  function showConsentBanner() {
-    const banner = document.createElement("div");
-    banner.className = "consent-banner";
-    banner.innerHTML = `
-      <div class="consent-banner__text">
-        Wir nutzen Analysetools, um die Seite zu verbessern. 
-        Dabei werden Daten anonymisiert erfasst.
-      </div>
-      <div class="consent-banner__actions">
-        <button class="consent-btn consent-btn--reject">Ablehnen</button>
-        <button class="consent-btn consent-btn--accept">OK</button>
-      </div>
-    `;
+  // ═══════════════ Bootstrap ═══════════════
 
-    document.body.appendChild(banner);
+  function init() {
+    if (typeof APP_DATA === "undefined") return;
 
-    // Event listeners
-    const btnAccept = banner.querySelector(".consent-btn--accept");
-    const btnReject = banner.querySelector(".consent-btn--reject");
+    const dom = {
+      titles: document.getElementById("column-titles"),
+      dashboard: document.getElementById("dashboard"),
+      legend: document.getElementById("legend"),
+      search: document.getElementById("search-input"),
+      searchClear: document.getElementById("search-clear")
+    };
 
-    btnAccept.addEventListener("click", () => {
-      localStorage.setItem("ga-consent", "granted");
-      banner.classList.add("consent-banner--hidden");
-      loadGoogleAnalytics();
-      setTimeout(() => banner.remove(), 400);
-    });
+    if (!dom.titles || !dom.dashboard || !dom.legend || !dom.search) return;
 
-    btnReject.addEventListener("click", () => {
-      localStorage.setItem("ga-consent", "denied");
-      banner.classList.add("consent-banner--hidden");
-      setTimeout(() => banner.remove(), 400);
-    });
+    const mobileMedia = window.matchMedia(CONFIG.MOBILE_QUERY);
+    const { titles, columns, indexedCards } = renderApp(dom, APP_DATA);
+
+    initTooltipController(dom.dashboard);
+    const accordion = initAccordionController(dom.titles, titles, columns, mobileMedia);
+    initSearchController(
+      dom.search,
+      dom.searchClear,
+      indexedCards,
+      APP_DATA.categories.length,
+      accordion,
+      mobileMedia
+    );
+    initConsentController();
   }
 
-  // ═══════════════ Init ═══════════════
-  renderTitles();
-  renderDashboard();
-  renderLegend();
-  initConsentManager();
-
+  init();
 })();
